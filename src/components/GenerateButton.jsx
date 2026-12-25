@@ -6,11 +6,12 @@ const RefreshIcon = () => (
 );
 
 export default function GenerateButton({ loading, onClick }) {
+  // aria-disabled rather than disabled, which would drop keyboard focus mid-load.
   return (
     <button
       className={`generate-btn${loading ? ' generate-btn--loading' : ''}`}
-      onClick={onClick}
-      disabled={loading}
+      onClick={loading ? undefined : onClick}
+      aria-disabled={loading}
     >
       <RefreshIcon />
       {loading ? 'Generating...' : 'Generate Passphrase'}

@@ -1,7 +1,7 @@
 {
   "name": "password-generator",
-  "version": "2.5.1",
-  "description": "A secure diceware passphrase generator with humor engine",
+  "version": "2.6.0",
+  "description": "A passphrase generator with a joke up front and random words behind it",
   "private": true,
   "type": "module",
   "dependencies": {

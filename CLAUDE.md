@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A client-side React app that generates secure multi-word passphrases from the EFF Large Diceware wordlist (7772 words). Users configure min/max character length via sliders; the generator finds a passphrase within those constraints. Built with Vite, custom CSS ("The Terminal" dark theme), and no component libraries. No backend — all generation happens in the browser using `crypto.getRandomValues()`.
+A client-side React app that generates passphrases: a funny opener followed by random words from an 8,207-word list (EFF Large Diceware plus comedy extras). Users set min/max character length with sliders and the generator picks the word mix that fits. Built with Vite, custom CSS ("The Terminal" dark theme), and no component libraries. No backend — all generation happens in the browser using `crypto.getRandomValues()`.
 
 ## Commands
 
@@ -13,18 +13,24 @@ A client-side React app that generates secure multi-word passphrases from the EF
 - `npm test` — run all tests (Vitest)
 - `npm run test:watch` — run tests in watch mode
 - `npx vitest run src/components/CopyButton.test.jsx` — run a single test file
-- `npx vitest run -t "shows character count"` — run tests matching a name pattern
+- `npx vitest run -t "goes back to Copy"` — run tests matching a name pattern
 - `npm run preview` — preview production build locally
 - `docker build -t password-generator .` — Docker build (node:22-alpine → nginx:alpine, serves on port 80)
 - `docker run -p 8080:80 password-generator` — run the Docker container
 
 ## Architecture
 
-Single-page React 18 app. State lives in `App.jsx`; components are presentational with callbacks.
+Single-page React 19 app. State lives in `App.jsx`; components are presentational with callbacks.
 
-**Data flow:** App.jsx holds all state (password, sliders, generating, notification) → passes props down to 4 child components → receives callbacks up (onChange, onClick, onCopy, onDismiss).
+**Data flow:** App.jsx holds all state (passphrase, sliders, toggles, generating, error, copied text) → passes props down to child components → receives callbacks up (onChange, onClick, onCopy, onGenerate). Clicking the passphrase panel generates when it is empty and copies when it is full.
 
-**Passphrase generation:** `wordListUtils.js` fetches `public/wordlist.txt` once via `fetch('/wordlist.txt')`, caches in memory, then uses `crypto.getRandomValues()` with rejection sampling and Fisher-Yates shuffle. The wordlist is a static asset, not bundled into JS.
+**Passphrase generation:** `passphrase.js` builds every recipe (joke words + random words, 8 words at most), works out the exact chance each one fits the length range, and scores its entropy. Order of priority is 50 bits (`TARGET_BITS`), then the joke, then the fewest words that fit the range at least half the time. A joke always gets at least three random words. It then redraws whole phrases until one fits.
+- The bits shown are for the *most guessable* phrase, not the average, and include the loss from discarding phrases of the wrong length. If you change how words are drawn, change the bits calculation with it.
+- `humorEngine.js` holds the joke categories and templates. Each word may appear in one category only, and must also be in `public/wordlist.txt`. Tests check both.
+- `wordListUtils.js` fetches `/wordlist.txt` once and shares it. It is a static asset, not bundled into JS.
+- `crypto.js` is the only source of randomness.
+
+**Copying:** the app is served over plain http, where `navigator.clipboard` does not exist. `clipboard.js` falls back to the deprecated `execCommand('copy')`. Do not remove it as dead code: localhost counts as secure, so copying would still work in dev and fail when deployed.
 
 **Component tree:**
 ```
@@ -58,7 +64,8 @@ Tests use **Vitest** (not Jest). The API is nearly identical but mocking uses `v
 - Vitest globals (`describe`, `test`, `expect`) are enabled via `vite.config.js`
 - Setup file: `src/setupTests.js` — imports `@testing-library/jest-dom` and polyfills `crypto.getRandomValues` for jsdom
 - JSX test files use `.test.jsx` extension
+- `src/testWordList.js` mocks `fetch` with the shipped word list
 
 ## Docker Deployment
 
-Two-stage build: node:22-alpine builds the app, nginx:alpine serves `build/` with security headers (CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy) defined in `nginx.conf`. The CSP allows Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`). Targeted at Unraid server deployment.
+Two-stage build: node:22-alpine builds the app, nginx:alpine serves `build/` with security headers (CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy) defined in `nginx.conf`. The CSP allows only `'self'`, plus inline styles and `data:` images; fonts are self-hosted. Targeted at Unraid server deployment.

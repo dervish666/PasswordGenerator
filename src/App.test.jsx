@@ -1,197 +1,129 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import App from './App';
-import * as wordListUtils from './wordListUtils';
+import { clearWordListCache } from './wordListUtils';
+import { mockWordList } from './testWordList';
 
-const renderApp = () => render(<App />);
+const setClipboard = (value) =>
+  Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+
+let writeText;
 
 beforeEach(() => {
+  clearWordListCache();
+  mockWordList();
+  writeText = vi.fn().mockResolvedValue(undefined);
+  setClipboard({ writeText });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
-  wordListUtils.clearWordListCache();
+  delete navigator.clipboard;
+  delete document.execCommand;
 });
 
-// =========================================================================
-// 1. INITIAL RENDER
-// =========================================================================
-describe('Initial render', () => {
-  test('renders the heading', () => {
-    renderApp();
-    expect(screen.getByText('Password Generator')).toBeInTheDocument();
-  });
+const panel = () => screen.getByTestId('passphrase-display').parentElement;
+const shownPhrase = () => screen.getByTestId('passphrase-display').textContent;
+const click = (element) => act(async () => { fireEvent.click(element); });
+const slider = (name) => screen.getByLabelText(`${name} character length`);
+const slide = (name, value) => fireEvent.change(slider(name), { target: { value: String(value) } });
 
-  test('renders the generate button', () => {
-    renderApp();
-    expect(screen.getByText('Generate Passphrase')).toBeInTheDocument();
-  });
+const generate = async () => {
+  const before = shownPhrase();
+  await click(screen.getByText('Generate Passphrase'));
+  await waitFor(() => expect(shownPhrase()).not.toBe(before));
+};
 
-  test('shows placeholder before first generate', () => {
-    renderApp();
-    expect(screen.getByText('Click generate to create a passphrase')).toBeInTheDocument();
-  });
-
-  test('renders min and max sliders', () => {
-    renderApp();
-    expect(screen.getByText('Min characters')).toBeInTheDocument();
-    expect(screen.getByText('Max characters')).toBeInTheDocument();
-  });
+test('starts empty, at 32 to 48 characters', () => {
+  render(<App />);
+  expect(screen.getByText('Click here for a passphrase')).toBeInTheDocument();
+  expect(slider('Minimum')).toHaveValue('32');
+  expect(slider('Maximum')).toHaveValue('48');
 });
 
-// =========================================================================
-// 2. PASSWORD GENERATION
-// =========================================================================
-describe('Password generation', () => {
-  test('displays generated password after clicking button', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: ['alpha', 'bravo', 'charlie'],
-      password: 'alpha bravo charlie',
-      success: true,
-    });
+test('the panel generates on the first click and copies on the next', async () => {
+  render(<App />);
+  await click(panel());
+  await screen.findByText(/\d+ bits/);
+  expect(writeText).not.toHaveBeenCalled();
 
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
+  const phrase = shownPhrase();
+  await click(panel());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(phrase);
+  expect(shownPhrase()).toBe(phrase);
+  expect(screen.getByText('Copied!')).toBeInTheDocument();
+});
 
-    await waitFor(() => {
-      expect(screen.getByText('alpha')).toBeInTheDocument();
-      expect(screen.getByText('bravo')).toBeInTheDocument();
-      expect(screen.getByText('charlie')).toBeInTheDocument();
-    });
+test('generates within the sliders and toggles', async () => {
+  render(<App />);
+  slide('Minimum', 40);
+  slide('Maximum', 40);
+  await click(screen.getByLabelText('Require Number'));
+  await click(screen.getByLabelText('Require Special char'));
+  await generate();
+  expect(shownPhrase()).toHaveLength(40);
+  expect(shownPhrase()).toMatch(/[1-9][!@#$%&*?]$/);
+  expect(screen.getByText('Good')).toBeInTheDocument();
+});
+
+test('sliders push each other along', () => {
+  render(<App />);
+  slide('Maximum', 20);
+  expect(slider('Minimum')).toHaveValue('20');
+  slide('Minimum', 50);
+  expect(slider('Maximum')).toHaveValue('50');
+});
+
+describe('Copy button', () => {
+  test('goes back to Copy after two seconds', async () => {
+    render(<App />);
+    await generate();
+    vi.useFakeTimers();
+    await click(screen.getByText('Copy'));
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(screen.getByText('Copy')).toBeInTheDocument();
   });
 
-  test('shows warning when generation returns success: false with password', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: ['short'],
-      password: 'short',
-      success: false,
-    });
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/closest result/i)).toBeInTheDocument();
-    });
+  test('does not claim a new passphrase was copied', async () => {
+    render(<App />);
+    await generate();
+    await click(screen.getByText('Copy'));
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
+    await generate();
+    expect(screen.queryByText('Copied!')).toBeNull();
   });
 
-  test('shows error when generation returns no password', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: [],
-      password: '',
-      success: false,
-    });
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/widening the length range/i)).toBeInTheDocument();
-    });
+  test('works over plain http, where navigator.clipboard is missing', async () => {
+    setClipboard(undefined);
+    document.execCommand = vi.fn(() => true);
+    render(<App />);
+    await generate();
+    await click(screen.getByText('Copy'));
+    expect(document.execCommand).toHaveBeenCalledWith('copy');
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
   });
 
-  test('shows error when generation throws', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockRejectedValue(
-      new Error('Network failure')
-    );
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Failed to generate password/i)).toBeInTheDocument();
-    });
-  });
-
-  test('button is disabled while generating', async () => {
-    let resolveGeneration;
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockImplementation(
-      () => new Promise(resolve => { resolveGeneration = resolve; })
-    );
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText('Generating...')).toBeInTheDocument();
-    });
-    expect(screen.getByText('Generating...').closest('button')).toBeDisabled();
-
-    await act(async () => {
-      resolveGeneration({
-        words: ['test', 'word'],
-        password: 'test word',
-        success: true,
-      });
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Generate Passphrase')).toBeInTheDocument();
-    });
+  test('says so when copying fails, even just after it worked', async () => {
+    render(<App />);
+    await generate();
+    await click(screen.getByText('Copy'));
+    writeText.mockRejectedValue(new Error('NotAllowedError'));
+    await click(screen.getByText('Copied!'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Copy failed');
+    expect(screen.queryByText('Copied!')).toBeNull();
   });
 });
 
-// =========================================================================
-// 3. COPY TO CLIPBOARD
-// =========================================================================
-describe('Copy to clipboard', () => {
-  test('copies password to clipboard and shows Copied state', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, {
-      clipboard: { writeText },
-    });
+test('shows an error when the word list will not load, then recovers', async () => {
+  globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline'));
+  render(<App />);
+  await click(screen.getByText('Generate Passphrase'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not generate a passphrase');
 
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: ['delta', 'echo', 'foxtrot'],
-      password: 'delta echo foxtrot',
-      success: true,
-    });
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText('delta')).toBeInTheDocument();
-    });
-
-    await act(async () => {
-      fireEvent.click(screen.getByLabelText('Copy passphrase to clipboard'));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Copied!')).toBeInTheDocument();
-    });
-    expect(writeText).toHaveBeenCalledWith('delta echo foxtrot');
-  });
-});
-
-// =========================================================================
-// 4. CHARACTER COUNT DISPLAY
-// =========================================================================
-describe('Character count display', () => {
-  test('shows character count after generation', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: ['alpha', 'bravo'],
-      password: 'alpha bravo', // 11 chars
-      success: true,
-    });
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText('11 chars')).toBeInTheDocument();
-    });
-  });
-
-  test('shows "Meets range" when within range', async () => {
-    vi.spyOn(wordListUtils, 'getRandomWordsWithinLength').mockResolvedValue({
-      words: ['alpha', 'bravo', 'charlie'],
-      password: 'alpha bravo charlie', // 19 chars, default min=16, max=32
-      success: true,
-    });
-
-    renderApp();
-    fireEvent.click(screen.getByText('Generate Passphrase'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/meets range/i)).toBeInTheDocument();
-    });
-  });
+  mockWordList();
+  await generate();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

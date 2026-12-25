@@ -15,5 +15,6 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/setupTests.js',
     css: true,
+    testTimeout: 20000, // the strength tests draw thousands of phrases
   },
 });

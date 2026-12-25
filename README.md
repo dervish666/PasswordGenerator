@@ -1,14 +1,15 @@
 # Password Generator
 
-A lightweight web application that generates secure diceware passphrases with a "Terminal" dark theme UI. Built with React 19 and Vite, containerized with Docker for easy deployment.
+A lightweight web application that generates passphrases with a joke up front and random words behind it, in a "Terminal" dark theme UI. Built with React 19 and Vite, containerized with Docker for easy deployment.
 
 ## Features
 
-- Generate secure 2-6 word passphrases from the EFF Large Diceware wordlist (7772 words)
-- **Humor engine** — incongruity-based word pairing for memorable, funny passphrases
-- Configurable min/max character length via sliders
+- **Two funny words, then three random ones** by default, such as `venerable duckling folic hula cabana`
+- **Strength shown in bits.** The default gives at least 54, counted for an attacker who has this source code
+- Random words come from a list of 8,207: the EFF Large Diceware list plus 435 extra comedy words
+- Min/max length sliders from 12 to 64 characters. Raise the minimum to get more words. Ranges too short for both lose the joke before the strength, and anything under 50 bits is marked weak
 - **Character requirement toggles** — capital letter, number, and special character options
-- Copy to clipboard with one click
+- Click the box once to generate, click it again to copy. Copy also works over plain http
 - All generation happens locally using `crypto.getRandomValues()` — nothing transmitted
 - "The Terminal" dark theme — Inter + JetBrains Mono, electric cyan accent
 - Responsive design with `prefers-reduced-motion` support
@@ -86,6 +87,8 @@ The application will be available at `http://localhost:8080`.
 ## Security Considerations
 
 - Passphrases are generated entirely in the browser using `crypto.getRandomValues()` with rejection sampling
+- 54 bits suits online accounts. For a password manager, disk encryption or Wi-Fi key, set the sliders to 57 and 64, which gives at least 78 bits
+- Passphrases made with v2.4.0 to v2.5.1 at the default settings had about 21 bits on average, and under 15 for the likeliest phrases. Replace any that protect something important
 - Nothing is stored, logged, or transmitted
 - Docker deployment includes security headers (CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy)
 - For maximum security, consider running on your local network only

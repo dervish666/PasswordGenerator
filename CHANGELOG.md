@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.6.0] - 2026-12-25
+
+### Security
+- **Much stronger passphrases.** The default is now a two-word joke plus three independent random words, at least 54 bits even for the likeliest phrase. The same measure for the old default was under 15 (about 21 on average), and one result in five was only two words. **Replace any passphrase made with v2.4.0 to v2.5.1 that protects something important**
+- Updated the vulnerable dev packages, so `npm audit` is clean. None of them reached the built app
+
+### Added
+- **Click the box to generate, click again to copy**
+- **Strength in bits** beside the length, with a warning under 50 bits. Replaces "Meets range", which went green for very weak phrases
+- **471 new comedy words** across all 11 categories. The word list the random words come from grew by 401
+
+### Changed
+- Default length is 32 to 48 characters, up from 16 to 32, to fit the extra words. The sliders start at 12 instead of 8
+- Moving one slider past the other now pushes it along. Before, the move was ignored
+- The word list loads with the page, so the first click is instant
+- **Dependency updates**: `react`/`react-dom` 19.3.1, `vite` 8.4.4, `vitest` 5.1.2, `jsdom` 31.3.0, `eslint` 10.17.0, `@peculiar/webcrypto` 2.0.0 (via Dependabot)
+
+### Fixed
+- **Copy over plain http.** v2.5.1 removed the fallback it needed, and the button said "Copied!" without copying. The button now only says so when the copy worked, and an error shows when it did not
+- "Copied!" no longer carries over to a new passphrase
+- Setting min equal to max with Number or Special on no longer fails every time
+- Every slider position now works, including minimums of 61 to 64
+- The passphrase no longer flashes for one frame before the word-by-word reveal
+- The Generate button keeps keyboard focus while loading
+
 ## [2.5.1] - 2026-06-20
 
 ### Added

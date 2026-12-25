@@ -9,3 +9,5 @@ export const secureRandomInt = (max) => {
   }
   return value % max;
 };
+
+export const pickRandom = (list) => list[secureRandomInt(list.length)];

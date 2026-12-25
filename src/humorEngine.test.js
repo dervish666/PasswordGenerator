@@ -1,66 +1,48 @@
-import { generateFunnyPassphrase } from './humorEngine';
+import { categories, drawJoke, jokeBits, jokeOdds, jokeSizes, templates } from './humorEngine';
+import { wordListText } from './testWordList';
 
-describe('generateFunnyPassphrase', () => {
-  test('returns words from humor engine categories', () => {
-    const result = generateFunnyPassphrase(10, 60);
-    expect(result.words.length).toBeGreaterThanOrEqual(2);
-    expect(result.password).toBe(result.words.join(' '));
+const jokeWords = Object.values(categories).flat();
+
+test('no word appears twice, in one category or across two', () => {
+  const repeats = jokeWords.filter((word, i) => jokeWords.indexOf(word) !== i);
+  expect(repeats).toEqual([]);
+});
+
+test('every joke word is also in the word list', () => {
+  const wordList = new Set(wordListText.split('\n'));
+  expect(jokeWords.filter((word) => !wordList.has(word))).toEqual([]);
+});
+
+test('offers jokes of two, three and four words', () => {
+  expect([...jokeSizes].sort()).toEqual([2, 3, 4]);
+});
+
+test.each(jokeSizes)('draws varied jokes of %i words from the categories', (size) => {
+  const known = new Set(jokeWords);
+  const jokes = Array.from({ length: 300 }, () => drawJoke(size));
+  jokes.forEach((joke) => {
+    expect(joke).toHaveLength(size);
+    joke.forEach((word) => expect(known.has(word)).toBe(true));
   });
+  expect(new Set(jokes.map((joke) => joke.join(' '))).size).toBeGreaterThan(280);
+});
 
-  test('uses crypto.getRandomValues, not Math.random', () => {
-    const mathRandomSpy = vi.spyOn(Math, 'random');
-    const cryptoSpy = vi.spyOn(window.crypto, 'getRandomValues');
+test.each(jokeSizes)('length odds for %i words add up to one', (size) => {
+  expect(jokeOdds(size).reduce((a, b) => a + b)).toBeCloseTo(1, 10);
+});
 
-    generateFunnyPassphrase(10, 60);
-
-    expect(cryptoSpy).toHaveBeenCalled();
-    expect(mathRandomSpy).not.toHaveBeenCalled();
-
-    mathRandomSpy.mockRestore();
-    cryptoSpy.mockRestore();
-  });
-
-  test('respects min/max length constraints when possible', () => {
-    const result = generateFunnyPassphrase(15, 30, 500);
-    if (result.success) {
-      expect(result.password.length).toBeGreaterThanOrEqual(15);
-      expect(result.password.length).toBeLessThanOrEqual(30);
+test('jokeBits is the exact entropy of the likeliest joke', () => {
+  const pairs = templates.filter((t) => t.length === 2);
+  const chances = new Map();
+  for (const [first, second] of pairs) {
+    const chance = 1 / (pairs.length * categories[first].length * categories[second].length);
+    for (const a of categories[first]) {
+      for (const b of categories[second]) {
+        chances.set(`${a} ${b}`, (chances.get(`${a} ${b}`) ?? 0) + chance);
+      }
     }
-  });
-
-  test('returns success: false for impossible constraints', () => {
-    const result = generateFunnyPassphrase(1, 2, 50);
-    expect(result.success).toBe(false);
-  });
-
-  test('returns all lowercase words', () => {
-    const result = generateFunnyPassphrase(10, 60);
-    result.words.forEach(word => {
-      expect(word).toBe(word.toLowerCase());
-      expect(word).toMatch(/^[a-z]+$/);
-    });
-  });
-
-  test('generates at least 2 words', () => {
-    for (let i = 0; i < 20; i++) {
-      const result = generateFunnyPassphrase(10, 60);
-      expect(result.words.length).toBeGreaterThanOrEqual(2);
-    }
-  });
-
-  test('consistency: reasonable range succeeds most of the time', () => {
-    let successes = 0;
-    for (let i = 0; i < 30; i++) {
-      const result = generateFunnyPassphrase(12, 40, 200);
-      if (result.success) successes++;
-    }
-    expect(successes).toBeGreaterThanOrEqual(25);
-  });
-
-  test('returns a result object even on failure', () => {
-    const result = generateFunnyPassphrase(1, 2, 5);
-    expect(result).toHaveProperty('words');
-    expect(result).toHaveProperty('password');
-    expect(result).toHaveProperty('success');
-  });
+  }
+  let likeliest = 0;
+  for (const chance of chances.values()) likeliest = Math.max(likeliest, chance);
+  expect(jokeBits(2)).toBeCloseTo(-Math.log2(likeliest), 10);
 });

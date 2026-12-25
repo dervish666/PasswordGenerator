@@ -21,8 +21,12 @@ files:
         returns: JSX.Element
         description: Single-component app with password state, copy-to-clipboard, min/max character length sliders, and character requirement toggles
     imports:
+      - from: ./passphrase
+        items: [generatePassphrase]
+      - from: ./clipboard
+        items: [copyText]
       - from: ./wordListUtils
-        items: [getRandomWordsWithinLength, applyRequirements]
+        items: [getWordList]
 
   ErrorBoundary.jsx:
     description: React error boundary - catches render errors and shows fallback UI with refresh button
@@ -32,58 +36,62 @@ files:
         returns: JSX.Element
 
   crypto.js:
-    description: Shared cryptographic utility - secure random integer using crypto.getRandomValues with rejection sampling
+    description: The only source of randomness - crypto.getRandomValues with rejection sampling
     exports:
       - name: secureRandomInt
         kind: function
         params: [{name: max, type: number}]
         returns: number
+      - name: pickRandom
+        kind: function
+        params: [{name: list, type: "array or string"}]
+        returns: item
 
-  wordListUtils.js:
-    description: Utilities for fetching random words from public/wordlist.txt (7806 EFF diceware words + bonus comedy words)
+  passphrase.js:
+    description: Chooses how many joke and random words fit the length range, scores entropy, and draws the passphrase
     exports:
-      - name: getRandomWord
+      - name: generatePassphrase
         kind: function
-        params: []
-        returns: Promise<string>
-        description: Returns one random lowercase word from the cached wordlist
-      - name: getRandomWords
+        params: [{name: min, type: number}, {name: max, type: number}, {name: requirements, type: object}]
+        returns: "Promise<{password: string, bits: number}>"
+      - name: chooseRecipes
         kind: function
-        params: [{name: count, type: number, default: 3}]
-        returns: Promise<string[]>
-        description: Returns N unique random words using Fisher-Yates partial shuffle
-      - name: getRandomWordsWithinLength
-        kind: function
-        params: [{name: minLength, type: number, default: 16}, {name: maxLength, type: number, default: 32}, {name: maxAttempts, type: number, default: 100}, {name: options, type: object}]
-        returns: "Promise<{words: string[], password: string, success: boolean}>"
-        description: Generates a space-separated passphrase within character length constraints. Tries humor engine first when funnyMode is true.
+        params: [{name: wordList, type: "string[]"}, {name: min, type: number}, {name: max, type: number}]
+        returns: "Array<{joke: number, random: number, odds: number[], chance: number, bits: number}>"
       - name: applyRequirements
         kind: function
-        params: [{name: password, type: string}, {name: requirements, type: object}]
+        params: [{name: phrase, type: string}, {name: requirements, type: object}]
         returns: string
-        description: Appends capital letter, number, and/or special character based on toggle state
-      - name: clearWordListCache
-        kind: function
-        params: []
-        returns: void
-        description: Clears the in-memory wordlist cache (used for testing)
+      - name: TARGET_BITS
+        kind: constant
 
   humorEngine.js:
-    description: Incongruity-based funny passphrase generator - 600+ words across 11 categories with 29 cross-category templates
-    exports:
-      - name: generateFunnyPassphrase
-        kind: function
-        params: [{name: minLength, type: number}, {name: maxLength, type: number}, {name: maxAttempts, type: number, default: 200}]
-        returns: "{words: string[], password: string, success: boolean}"
+    description: Joke categories and templates (1,077 words, 11 categories, 28 templates), with the length odds and entropy of each joke size
+    exports: [categories, templates, jokeSizes, drawJoke, jokeOdds, jokeBits]
+
+  lengthOdds.js:
+    description: Probability arithmetic for phrase lengths
+    exports: [wordOdds, joinOdds, averageOdds, oddsWithin]
+
+  wordListUtils.js:
+    description: Fetches public/wordlist.txt once (8,207 words, EFF Large Diceware plus comedy extras) and shares it
+    exports: [getWordList, clearWordListCache]
+
+  clipboard.js:
+    description: Copies text and reports success, with an execCommand fallback for plain http
+    exports: [copyText]
+
+  testWordList.js:
+    description: Test helper that mocks fetch with the shipped word list
 
   index.css:
     description: "Terminal" design system - CSS custom properties, reset, layout, component styles, animations, and prefers-reduced-motion support
 
 components:
   PassphraseDisplay.jsx:
-    description: Hero panel showing generated passphrase with per-word staggered animation, character count, and range status
+    description: Hero panel showing the passphrase with per-word reveal, length, bits and strength. Click to generate when empty, copy when full
   CopyButton.jsx:
-    description: Accent pill button with Copy/Copied states and 2-second auto-revert
+    description: Accent pill button with Copy/Copied states
   RangeSlider.jsx:
     description: Custom range input with accent fill track, label, and ARIA support
   RequirementsToggles.jsx:

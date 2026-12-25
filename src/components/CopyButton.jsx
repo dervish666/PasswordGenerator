@@ -1,5 +1,3 @@
-import { useState, useCallback, useEffect } from 'react';
-
 const CopyIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -13,30 +11,11 @@ const CheckIcon = () => (
   </svg>
 );
 
-export default function CopyButton({ text, onCopy }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  const handleClick = useCallback(async () => {
-    setCopied(true);
-    try {
-      if (onCopy) await onCopy();
-    } catch {
-      // Clipboard errors are non-fatal — visual feedback still shows
-    }
-  }, [onCopy]);
-
-  if (!text) return null;
-
+export default function CopyButton({ copied, onClick }) {
   return (
     <button
       className={`copy-btn${copied ? ' copy-btn--copied' : ''}`}
-      onClick={handleClick}
+      onClick={onClick}
       aria-label={copied ? 'Passphrase copied' : 'Copy passphrase to clipboard'}
     >
       {copied ? <CheckIcon /> : <CopyIcon />}

@@ -11,9 +11,13 @@ test('shows "Generating..." when loading', () => {
   expect(screen.getByText('Generating...')).toBeInTheDocument();
 });
 
-test('is disabled when loading', () => {
-  render(<GenerateButton loading={true} onClick={() => {}} />);
-  expect(screen.getByRole('button')).toBeDisabled();
+test('is marked disabled but keeps focus when loading', () => {
+  const { rerender } = render(<GenerateButton loading={false} onClick={() => {}} />);
+  screen.getByRole('button').focus();
+  rerender(<GenerateButton loading={true} onClick={() => {}} />);
+  expect(screen.getByRole('button')).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button')).not.toBeDisabled();
+  expect(screen.getByRole('button')).toHaveFocus();
 });
 
 test('calls onClick when clicked', () => {
@@ -23,7 +27,7 @@ test('calls onClick when clicked', () => {
   expect(onClick).toHaveBeenCalledTimes(1);
 });
 
-test('does not call onClick when disabled', () => {
+test('does not call onClick when loading', () => {
   const onClick = vi.fn();
   render(<GenerateButton loading={true} onClick={onClick} />);
   fireEvent.click(screen.getByRole('button'));

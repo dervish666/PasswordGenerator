@@ -1,77 +1,77 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import PassphraseDisplay from './components/PassphraseDisplay';
 import RangeSlider from './components/RangeSlider';
 import RequirementsToggles from './components/RequirementsToggles';
 import GenerateButton from './components/GenerateButton';
 import NotificationBanner from './components/NotificationBanner';
-import { getRandomWordsWithinLength, applyRequirements } from './wordListUtils';
+import { copyText } from './clipboard';
+import { generatePassphrase } from './passphrase';
+import { getWordList } from './wordListUtils';
+
+const LENGTH_LIMITS = { min: 12, max: 64 };
+const COPIED_MS = 2000;
 
 function App() {
-  const [password, setPassword] = useState('');
-  const [minLength, setMinLength] = useState(16);
-  const [maxLength, setMaxLength] = useState(32);
+  const [passphrase, setPassphrase] = useState({ password: '', bits: 0 });
+  const [minLength, setMinLength] = useState(32);
+  const [maxLength, setMaxLength] = useState(48);
   const [generating, setGenerating] = useState(false);
-  const [notification, setNotification] = useState({ message: '', severity: 'warning', autoDismissMs: 0 });
+  const [error, setError] = useState('');
+  const [copiedText, setCopiedText] = useState('');
   const [animationKey, setAnimationKey] = useState(0);
   const [requirements, setRequirements] = useState({ capital: false, number: false, special: false });
-  const emptyNotification = useMemo(() => ({ message: '', severity: 'warning', autoDismissMs: 0 }), []);
 
-  const dismissNotification = useCallback(() => {
-    setNotification(emptyNotification);
-  }, [emptyNotification]);
+  const { password, bits } = passphrase;
+  // Compared with the phrase on screen, so a new phrase never shows as already copied.
+  const copied = password !== '' && copiedText === password;
 
+  // Load the word list early so the first click is instant.
+  useEffect(() => {
+    getWordList().catch((err) => {
+      console.warn('Word list did not preload, will retry on generate', err);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!copiedText) return;
+    const timer = setTimeout(() => setCopiedText(''), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copiedText]);
+
+  // Moving one slider past the other pushes the other along.
   const handleMinChange = useCallback((val) => {
-    setMinLength(prev => val <= maxLength ? val : prev);
-  }, [maxLength]);
+    setMinLength(val);
+    setMaxLength((max) => Math.max(max, val));
+  }, []);
 
   const handleMaxChange = useCallback((val) => {
-    setMaxLength(prev => val >= minLength ? val : prev);
-  }, [minLength]);
+    setMaxLength(val);
+    setMinLength((min) => Math.min(min, val));
+  }, []);
 
-  const generatePassword = useCallback(async () => {
+  const generate = useCallback(async () => {
     if (generating) return;
     setGenerating(true);
-    setNotification(emptyNotification);
+    setError('');
 
     try {
-      const reqExtra = (requirements.number ? 1 : 0) + (requirements.special ? 1 : 0);
-      const result = await getRandomWordsWithinLength(minLength, maxLength - reqExtra, 100, { funnyMode: true });
-
-      if (result.success) {
-        setPassword(applyRequirements(result.password, requirements));
-        setAnimationKey(k => k + 1);
-      } else if (result.password) {
-        setPassword(applyRequirements(result.password, requirements));
-        setAnimationKey(k => k + 1);
-        setNotification({
-          message: 'Could not find an exact match for your length constraints. Showing closest result.',
-          severity: 'warning',
-          autoDismissMs: 6000,
-        });
-      } else {
-        setNotification({
-          message: 'Could not generate a passphrase with these constraints. Try widening the length range.',
-          severity: 'error',
-          autoDismissMs: 0,
-        });
-      }
-    } catch (_err) {
-      setNotification({
-        message: 'Failed to generate password. Please try again.',
-        severity: 'error',
-        autoDismissMs: 0,
-      });
+      setPassphrase(await generatePassphrase(minLength, maxLength, requirements));
+      setAnimationKey((k) => k + 1);
+    } catch (err) {
+      console.error('Generating a passphrase failed', err);
+      setError('Could not generate a passphrase. Check your connection and try again.');
     } finally {
       setGenerating(false);
     }
-  }, [minLength, maxLength, generating, requirements, emptyNotification]);
+  }, [minLength, maxLength, generating, requirements]);
 
-  const copyToClipboard = useCallback(async () => {
-    if (!password) return;
-    try {
-      await navigator.clipboard.writeText(password);
-    } catch (_err) {
-      // Clipboard write failed — CopyButton will still show "Copied!" visually
+  const copy = useCallback(async () => {
+    if (await copyText(password)) {
+      setCopiedText(password);
+      setError('');
+    } else {
+      setCopiedText('');
+      setError('Copy failed. Select the passphrase and copy it by hand.');
     }
   }, [password]);
 
@@ -79,29 +79,27 @@ function App() {
     <main className="app-container app-fade-in">
       <a href="#passphrase-panel" className="skip-link">Skip to passphrase</a>
       <h1 className="app-title">Password Generator</h1>
-      <p className="app-tagline">Secure diceware passphrases, generated locally.</p>
+      <p className="app-tagline">A daft phrase to remember, random words to keep it safe.</p>
 
       <PassphraseDisplay
         password={password}
+        bits={bits}
         minLength={minLength}
         maxLength={maxLength}
-        onCopy={copyToClipboard}
+        copied={copied}
+        onCopy={copy}
+        onGenerate={generate}
         animationKey={animationKey}
       />
 
-      <NotificationBanner
-        message={notification.message}
-        severity={notification.severity}
-        autoDismissMs={notification.autoDismissMs}
-        onDismiss={dismissNotification}
-      />
+      <NotificationBanner message={error} severity="error" />
 
       <RangeSlider
         label="Min characters"
         ariaLabel="Minimum character length"
         value={minLength}
-        min={8}
-        max={64}
+        min={LENGTH_LIMITS.min}
+        max={LENGTH_LIMITS.max}
         onChange={handleMinChange}
       />
 
@@ -109,8 +107,8 @@ function App() {
         label="Max characters"
         ariaLabel="Maximum character length"
         value={maxLength}
-        min={8}
-        max={64}
+        min={LENGTH_LIMITS.min}
+        max={LENGTH_LIMITS.max}
         onChange={handleMaxChange}
       />
 
@@ -119,7 +117,7 @@ function App() {
         onChange={(key) => setRequirements(r => ({ ...r, [key]: !r[key] }))}
       />
 
-      <GenerateButton loading={generating} onClick={generatePassword} />
+      <GenerateButton loading={generating} onClick={generate} />
 
       <p className="trust-footer">Generated locally. Never stored or transmitted.</p>
     </main>

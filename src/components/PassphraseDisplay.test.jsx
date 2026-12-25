@@ -1,43 +1,88 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import PassphraseDisplay from './PassphraseDisplay';
 
-test('shows placeholder when no password', () => {
-  render(<PassphraseDisplay password="" minLength={16} maxLength={32} onCopy={() => {}} />);
-  expect(screen.getByText('Click generate to create a passphrase')).toBeInTheDocument();
+const renderDisplay = (props) => {
+  const handlers = { onCopy: vi.fn(), onGenerate: vi.fn() };
+  render(
+    <PassphraseDisplay
+      password="alpha bravo charlie" bits={54} minLength={16} maxLength={32} copied={false} animationKey={1}
+      {...handlers} {...props}
+    />
+  );
+  return handlers;
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('clicking the panel', () => {
+  test('generates when it is empty', () => {
+    const { onGenerate, onCopy } = renderDisplay({ password: '' });
+    fireEvent.click(screen.getByText('Click here for a passphrase'));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  test('copies when it holds a passphrase', () => {
+    const { onGenerate, onCopy } = renderDisplay();
+    fireEvent.click(screen.getByText('bravo'));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onGenerate).not.toHaveBeenCalled();
+  });
+
+  test('copies once, not twice, from the Copy button inside it', () => {
+    const { onCopy } = renderDisplay();
+    fireEvent.click(screen.getByRole('button'));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
+
+  test('ignores a drag, which selects text', () => {
+    const { onCopy } = renderDisplay();
+    fireEvent.mouseDown(screen.getByText('alpha'), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByText('alpha'), { clientX: 60, clientY: 10, detail: 1 });
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  test('ignores the second half of a double click', () => {
+    const { onCopy } = renderDisplay();
+    fireEvent.click(screen.getByText('alpha'), { detail: 1 });
+    fireEvent.click(screen.getByText('alpha'), { detail: 2 });
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
+
+  test('still copies when some text is already selected', () => {
+    const { onCopy } = renderDisplay();
+    window.getSelection().selectAllChildren(screen.getByText('alpha'));
+    fireEvent.mouseDown(screen.getByText('alpha'), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByText('alpha'), { clientX: 11, clientY: 10, detail: 1 });
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
 });
 
-test('renders each word as a separate element', () => {
-  render(<PassphraseDisplay password="alpha bravo charlie" minLength={16} maxLength={32} onCopy={() => {}} />);
-  expect(screen.getByText('alpha')).toBeInTheDocument();
-  expect(screen.getByText('bravo')).toBeInTheDocument();
-  expect(screen.getByText('charlie')).toBeInTheDocument();
+describe('status', () => {
+  test('shows length and entropy', () => {
+    renderDisplay();
+    expect(screen.getByText('19 chars, 54 bits')).toBeInTheDocument();
+  });
+
+  test.each([
+    [{ bits: 49 }, 'Weak, allow more characters'],
+    [{ bits: 50 }, 'Good'],
+    [{ bits: 60 }, 'Strong'],
+    [{ minLength: 20 }, 'Below minimum'],
+    [{ maxLength: 18 }, 'Exceeds maximum'],
+  ])('%o reads %s', (props, text) => {
+    renderDisplay(props);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  test('is hidden until there is a passphrase', () => {
+    renderDisplay({ password: '' });
+    expect(screen.queryByText(/bits/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });
 
-test('shows character count', () => {
-  render(<PassphraseDisplay password="alpha bravo" minLength={8} maxLength={32} onCopy={() => {}} />);
-  expect(screen.getByText('11 chars')).toBeInTheDocument();
-});
-
-test('shows "Meets range" when within constraints', () => {
-  // "alpha bravo charlie" = 19 chars, within 16-32
-  render(<PassphraseDisplay password="alpha bravo charlie" minLength={16} maxLength={32} onCopy={() => {}} />);
-  expect(screen.getByText(/meets range/i)).toBeInTheDocument();
-});
-
-test('shows warning when below minimum', () => {
-  // "hi" = 2 chars, below 16
-  render(<PassphraseDisplay password="hi" minLength={16} maxLength={32} onCopy={() => {}} />);
-  expect(screen.getByText(/below minimum/i)).toBeInTheDocument();
-});
-
-test('shows warning when exceeds maximum', () => {
-  // "alpha bravo charlie delta echo" = 30 chars, exceeds max of 10
-  render(<PassphraseDisplay password="alpha bravo charlie delta echo" minLength={8} maxLength={10} onCopy={() => {}} />);
-  expect(screen.getByText(/exceeds maximum/i)).toBeInTheDocument();
-});
-
-test('has aria-live region for passphrase', () => {
-  render(<PassphraseDisplay password="test words" minLength={8} maxLength={32} onCopy={() => {}} />);
-  const region = screen.getByTestId('passphrase-display');
-  expect(region).toHaveAttribute('aria-live', 'polite');
+test('announces the passphrase to screen readers', () => {
+  renderDisplay();
+  expect(screen.getByTestId('passphrase-display')).toHaveAttribute('aria-live', 'polite');
 });
